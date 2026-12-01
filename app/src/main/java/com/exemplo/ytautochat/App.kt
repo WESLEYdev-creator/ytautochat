@@ -15,6 +15,7 @@ import android.content.MutableContextWrapper
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.graphics.PixelFormat
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -26,6 +27,7 @@ import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -60,6 +62,7 @@ object Bot {
     private var nextAt = 0L
     private var last = -1
     private var lastMsg = "-"
+    private var overlayed = false
 
     var running = false
         private set
@@ -103,12 +106,43 @@ object Bot {
             settings.displayZoomControls = false
             settings.userAgentString = DESKTOP_UA
             webViewClient = WebViewClient()
+            setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
         }
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
             setAcceptThirdPartyCookies(web, true)
         }
         if (liveId.isNotEmpty()) openChat()
+    }
+
+    // Janela invisivel por cima de tudo: mantem o navegador "visivel" para o Android
+    fun attachOverlay(): Boolean {
+        if (overlayed) return true
+        if (!Settings.canDrawOverlays(app)) return false
+        val lp = WindowManager.LayoutParams(
+            360, 640,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            PixelFormat.TRANSLUCENT
+        )
+        lp.gravity = Gravity.TOP or Gravity.START
+        lp.alpha = 0.01f
+        return try {
+            (app.getSystemService(Context.WINDOW_SERVICE) as WindowManager).addView(web, lp)
+            overlayed = true
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    fun detachOverlay() {
+        if (!overlayed) return
+        try {
+            (app.getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(web)
+        } catch (e: Exception) {
+        }
+        overlayed = false
     }
 
     fun extractId(input: String): String {
@@ -149,6 +183,7 @@ object Bot {
         do { n = Random.nextInt(list.size) } while (n == last && list.size > 1)
         last = n
         lastMsg = list[n]
+        web.resumeTimers()
         web.evaluateJavascript(js(list[n])) { r ->
             if (r != null && r.contains("no-input")) lastMsg = "(chat não carregado)"
         }
@@ -199,6 +234,7 @@ object Bot {
         running = false
         handler.removeCallbacks(tick)
         handler.removeCallbacks(ui)
+        detachOverlay()
         app.stopService(Intent(app, KeepAliveService::class.java))
         info = "Parado"
         onStatus?.invoke()
@@ -266,6 +302,7 @@ class MainActivity : Activity() {
                     Bot.stop()
                 } else {
                     askBatteryOnce()
+                    askOverlayOnce()
                     Bot.start()
                 }
             }
@@ -294,6 +331,7 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        Bot.detachOverlay()
         Bot.ctx.baseContext = this
         (Bot.web.parent as? ViewGroup)?.removeView(Bot.web)
         box.addView(
@@ -309,6 +347,7 @@ class MainActivity : Activity() {
         Bot.onStatus = null
         box.removeView(Bot.web)
         Bot.ctx.baseContext = applicationContext
+        if (Bot.running) Bot.attachOverlay()
         super.onStop()
     }
 
@@ -325,6 +364,20 @@ class MainActivity : Activity() {
             try {
                 startActivity(
                     Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
+                )
+            } catch (e: Exception) {
+            }
+        }
+    }
+
+    private fun askOverlayOnce() {
+        val sp = getSharedPreferences("cfg", MODE_PRIVATE)
+        if (!Settings.canDrawOverlays(this) && !sp.getBoolean("askedOverlay", false)) {
+            sp.edit().putBoolean("askedOverlay", true).apply()
+            Toast.makeText(this, "Ative 'Exibir sobre outros apps' para o YT Auto Chat", Toast.LENGTH_LONG).show()
+            try {
+                startActivity(
+                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
                 )
             } catch (e: Exception) {
             }
