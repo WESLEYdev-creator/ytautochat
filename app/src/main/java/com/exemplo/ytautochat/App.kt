@@ -42,7 +42,7 @@ import kotlin.random.Random
 // ======================= BOT (guarda tudo e roda o timer) =======================
 object Bot {
     private const val DESKTOP_UA =
-        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+        "Mozilla/5.0 (X11; Linux x86_64; rv:125.0) Gecko/20100101 Firefox/125.0"
 
     private val DEFAULT_PHRASES = listOf(
         "!tapa", "!gf", "!hetero", "!burro", "!gado", "!cm", "!capa", "!peito",
